@@ -1,6 +1,5 @@
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.timezone import now
 
@@ -24,16 +23,20 @@ def filtered_select_posts(posts):
 def get_page(request, posts):
     posts = posts.prefetch_related('comments')
     paginator = Paginator(posts, POSTS_BY_PAGE)
-    page_obj = paginator.get_page(request.GET.get('page'))
-    for post in page_obj:
+    return paginator.get_page(request.GET.get('page'))
+
+
+def add_comment_count(posts):
+    for post in posts:
         post.comment_count = len(post.comments.all())
-    return page_obj
 
 
 def index(request):
     posts = filtered_select_posts(Post.objects)
+    page_obj = get_page(request, posts)
+    add_comment_count(page_obj)
     return render(request, 'blog/index.html', {
-        'page_obj': get_page(request, posts),
+        'page_obj': page_obj,
     })
 
 
@@ -42,9 +45,11 @@ def category_posts(request, category_slug):
         Category, slug=category_slug, is_published=True
     )
     posts = filtered_select_posts(category.posts)
+    page_obj = get_page(request, posts)
+    add_comment_count(page_obj)
     return render(request, 'blog/category.html', {
         'category': category,
-        'page_obj': get_page(request, posts),
+        'page_obj': page_obj,
     })
 
 
@@ -54,9 +59,11 @@ def profile(request, username):
         posts = select_posts(profile.posts)
     else:
         posts = filtered_select_posts(profile.posts)
+    page_obj = get_page(request, posts)
+    add_comment_count(page_obj)
     return render(request, 'blog/profile.html', {
         'profile': profile,
-        'page_obj': get_page(request, posts),
+        'page_obj': page_obj,
     })
 
 
@@ -73,31 +80,28 @@ def edit_profile(request):
 
 
 def get_visible_post(request, post_id):
-    post = get_object_or_404(select_posts(Post.objects), pk=post_id)
-    if post.author == request.user:
-        return post
-    if not post.is_published or post.pub_date > now():
-        raise Http404
-    if not post.category or not post.category.is_published:
-        raise Http404
-    return post
+    if request.user.is_authenticated:
+        post = select_posts(request.user.posts).filter(pk=post_id).first()
+        if post is not None:
+            return post
+    return get_object_or_404(filtered_select_posts(Post.objects), pk=post_id)
 
 
-def render_post(request, post, form):
+def post_detail(request, post_id, form=None):
+    post = get_visible_post(request, post_id)
+    comments = post.comments.select_related('author')
+    post.comment_count = len(comments)
+    if form is None:
+        form = CommentForm()
     return render(request, 'blog/detail.html', {
         'post': post,
-        'comments': post.comments.select_related('author'),
+        'comments': comments,
         'form': form,
     })
 
 
-def post_detail(request, post_id):
-    post = get_visible_post(request, post_id)
-    return render_post(request, post, CommentForm())
-
-
 @login_required
-def post_form(request, post_id=None):
+def post_create(request, post_id=None):
     post = None
     if post_id is not None:
         post = get_object_or_404(Post, pk=post_id)
@@ -131,15 +135,16 @@ def delete_post(request, post_id):
 
 @login_required
 def add_comment(request, post_id):
-    post = get_visible_post(request, post_id)
     form = CommentForm(request.POST if request.method == 'POST' else None)
-    if form.is_valid():
-        comment = form.save(commit=False)
-        comment.author = request.user
-        comment.post = post
-        comment.save()
-        return redirect('blog:post_detail', post_id=post_id)
-    return render_post(request, post, form)
+    if not form.is_valid():
+        return post_detail(request, post_id, form)
+
+    post = get_visible_post(request, post_id)
+    comment = form.save(commit=False)
+    comment.author = request.user
+    comment.post = post
+    comment.save()
+    return redirect('blog:post_detail', post_id=post_id)
 
 
 def get_own_comment(request, post_id, comment_id):

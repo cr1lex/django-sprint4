@@ -7,14 +7,13 @@ app_name = 'blog'
 
 urlpatterns = [
     path('', views.index, name='index'),
-    # После удаления категории шаблон передаёт в url пустой slug.
     re_path(r'^category/(?P<category_slug>[-a-zA-Z0-9_]*)/$',
             views.category_posts, name='category_posts'),
     path('profile/<str:username>/', views.profile, name='profile'),
     path('edit_profile/', views.edit_profile, name='edit_profile'),
-    path('posts/create/', views.post_form, name='create_post'),
+    path('posts/create/', views.post_create, name='create_post'),
     path('posts/<int:post_id>/', views.post_detail, name='post_detail'),
-    path('posts/<int:post_id>/edit/', views.post_form, name='edit_post'),
+    path('posts/<int:post_id>/edit/', views.post_create, name='edit_post'),
     path('posts/<int:post_id>/delete/', views.delete_post, name='delete_post'),
     path('posts/<int:post_id>/comment/', views.add_comment,
          name='add_comment'),
